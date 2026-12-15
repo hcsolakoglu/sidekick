@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { CliError } from "../utils/errors.js";
 import { isHarnessControls, type HarnessControls } from "./controls.js";
 import type { EngineName } from "./engines/types.js";
-import { processIdentity, processIdentityMatches } from "./process.js";
+import { withRunLock } from "./run-lock.js";
 
 export type RunStatus = "running" | "done" | "died" | "cancelled";
 export interface RunMeta {
@@ -157,82 +157,14 @@ export class RunStore {
     return this.withLockRoot(this.discoveryLocks, `discovery-${name}.lock`, name, callback);
   }
 
-  private async withLockRoot<T>(
+  private withLockRoot<T>(
     root: string,
     lockName: string,
     name: string,
     callback: () => Promise<T>,
   ): Promise<T> {
     validateName(name);
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const lockPath = join(root, lockName);
-    const deadline = Date.now() + 10_000;
-    while (true) {
-      if (this.interrupted) throw new CliError("interrupted", 130);
-      try {
-        await mkdir(lockPath);
-        await writeFile(
-          join(lockPath, "owner"),
-          `${JSON.stringify({ pid: process.pid, identity: await processIdentity(process.pid) })}\n`,
-          { mode: 0o600 },
-        );
-        break;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code !== "EEXIST") throw error;
-        try {
-          const lockInfo = await lstat(lockPath);
-          if (!lockInfo.isDirectory()) {
-            const raw = (await readFile(lockPath, "utf8")).trim();
-            const legacyPid = Number(raw);
-            const ownerAlive =
-              Number.isInteger(legacyPid) && legacyPid > 0 ? isPidAlive(legacyPid) : false;
-            const stale = Date.now() - lockInfo.mtimeMs > 30_000;
-            if ((Number.isInteger(legacyPid) && legacyPid > 0 && !ownerAlive) || (stale && !raw)) {
-              await unlink(lockPath).catch(() => undefined);
-              continue;
-            }
-          } else {
-            const raw = (await readFile(join(lockPath, "owner"), "utf8")).trim();
-            const legacyPid = Number(raw);
-            const owner = Number.isInteger(legacyPid)
-              ? { pid: legacyPid, identity: "" }
-              : (JSON.parse(raw) as { pid: number; identity: string });
-            const ownerAlive = owner.identity
-              ? await processIdentityMatches(owner.pid, owner.identity)
-              : owner.pid > 0 && isPidAlive(owner.pid);
-            const info = await stat(lockPath);
-            if (
-              (!ownerAlive && owner.pid > 0) ||
-              (!owner.pid && Date.now() - info.mtimeMs > 30_000)
-            ) {
-              await rm(lockPath, { recursive: true, force: true });
-              continue;
-            }
-          }
-        } catch {
-          // The owner may still be writing its marker. Reclaim only after the
-          // usual grace period; a crash between mkdir and the marker write
-          // would otherwise leave a lock that never gets released.
-          try {
-            const info = await stat(lockPath);
-            if (info.isDirectory() && Date.now() - info.mtimeMs > 30_000) {
-              await rm(lockPath, { recursive: true, force: true });
-              continue;
-            }
-          } catch {
-            /* the lock disappeared; retry the acquisition */
-          }
-        }
-        if (Date.now() >= deadline) throw new CliError(`timed out acquiring lock for ${name}`, 1);
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
-    try {
-      return await callback();
-    } finally {
-      await rm(lockPath, { recursive: true, force: true });
-    }
+    return withRunLock(join(root, lockName), name, () => this.interrupted, callback);
   }
 
   async create(
@@ -526,15 +458,6 @@ async function readFilterMetadata(
       : {}),
     ...(directoryValue ? { directory: directoryValue } : {}),
   };
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function isRunMeta(value: unknown, name: string): value is RunMeta {
