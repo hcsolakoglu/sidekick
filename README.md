@@ -165,6 +165,8 @@ locks/
 
 Writes that define state are atomic. Run mutations use portable lock directories, process-identity checks, and stale-lock recovery. Engine stdout is appended live, then normalized on completion. `SIDEKICK_MAX_LOG_MB` bounds each log.
 
+When upgrading from a build with older lock files, finish or cancel active runs first. The new binary can recover stale legacy locks, but don't mix old and new binaries against the same `SIDEKICK_HOME`.
+
 ## Engine and operating-system support
 
 This matrix reflects the upstream documentation reviewed on 2026-07-18; the Command Code row was checked against the installed CLI on 2026-11-10. “Native” means the engine can run directly from PowerShell/Windows Terminal rather than only inside WSL.
