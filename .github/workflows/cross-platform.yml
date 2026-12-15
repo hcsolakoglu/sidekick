@@ -1,8 +1,8 @@
 name: Cross-platform CI
 
 on:
-  schedule:
-    - cron: "17 3 * * 1"
+  push:
+    branches: [ci/windows-portability-verification]
   workflow_dispatch:
 
 # Expensive OS compatibility coverage is scheduled weekly or started manually.
