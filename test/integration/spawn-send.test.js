@@ -49,12 +49,23 @@ test("invalid control preflight leaves a fresh home untouched", async () => {
   await assert.rejects(stat(home), { code: "ENOENT" });
 });
 
-test("wait timeout is 124 and force resend replaces active turn", async () => {
+test("wait timeout is 124 and force resend replaces active turn", async (t) => {
   const sandbox = await temporary();
   const home = join(sandbox, "home");
-  const env = { SIDEKICK_HOME: home, SIDEKICK_MOCK_DELAY_MS: "1000" };
-  await runCli(["spawn", "mock", "slow", "--dir", sandbox, "--", "first"], { env });
+  // The first turn must outlive CLI startup and process identity checks on slow runners.
+  const env = { SIDEKICK_HOME: home, SIDEKICK_MOCK_DELAY_MS: "30000" };
+  const started = await runCli(["spawn", "mock", "slow", "--dir", sandbox, "--", "first"], { env });
+  assert.equal(started.code, 0, started.stderr);
+  // Stop a detached mock even if an assertion fails before the replacement.
+  t.after(async () => {
+    const cancelled = await runCli(["cancel", "slow"], {
+      env,
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(cancelled.code, 0, cancelled.stderr);
+  });
   assert.equal((await runCli(["wait", "slow", "--timeout", "0.01"], { env })).code, 124);
+  env.SIDEKICK_MOCK_DELAY_MS = "20";
   assert.equal((await runCli(["send", "slow", "--force", "--", "replacement"], { env })).code, 0);
   const done = await runCli(["wait", "slow", "--timeout", "5", "--json"], { env });
   assert.equal(done.code, 0);
