@@ -10,6 +10,15 @@ export async function temporary() {
   return mkdtemp(join(tmpdir(), "sidekick-test-"));
 }
 
+export function userHome(sandbox) {
+  const home = join(sandbox, "userhome");
+  return { HOME: home, USERPROFILE: home };
+}
+
+export function nodeCommand(script) {
+  return `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`;
+}
+
 export function runCli(args, options = {}) {
   // FORCE_COLOR alongside NO_COLOR makes Node emit a warning on stderr, which
   // breaks output assertions for anyone whose terminal exports it.
@@ -21,21 +30,30 @@ export function runCli(args, options = {}) {
       env: { ...inherited, NO_COLOR: "1", CI: "true", ...options.env },
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
+      signal: options.signal,
+      killSignal: "SIGKILL",
     });
     const stdout = [];
     const stderr = [];
-    child.stdout.on("data", (value) => stdout.push(value));
+    let failure;
+    child.stdout.on("data", (value) => {
+      stdout.push(value);
+      options.onStdout?.(value);
+    });
     child.stderr.on("data", (value) => stderr.push(value));
-    child.on("error", reject);
-    child.on("close", (code, signal) =>
+    child.on("error", (error) => {
+      failure = error;
+    });
+    child.on("close", (code, signal) => {
+      if (failure) return reject(failure);
       resolvePromise({
         code,
         signal,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
         pid: child.pid,
-      }),
-    );
+      });
+    });
     child.stdin.end(options.stdin);
   });
 }

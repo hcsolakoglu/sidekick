@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { runCli, temporary } from "../helpers.js";
+import { nodeCommand, runCli, temporary, userHome } from "../helpers.js";
 
 test("commandcode spawn, wait, and send resume reuse the NDJSON session", async () => {
   const sandbox = await temporary();
@@ -34,7 +34,7 @@ if (process.env.FAKE_COMMANDCODE_MAX === "1") process.exitCode = 8;
   );
   const env = {
     SIDEKICK_HOME: home,
-    SIDEKICK_ENGINE_COMMANDCODE_CMD: `${process.execPath} ${fake}`,
+    SIDEKICK_ENGINE_COMMANDCODE_CMD: nodeCommand(fake),
     SIDEKICK_TOOL_VERSION_COMMANDCODE: "commandcode 1.88.5",
   };
   await runCli(
@@ -112,7 +112,7 @@ console.log(JSON.stringify({ type: "result", subtype: "success", sessionId: "den
   );
   const env = {
     SIDEKICK_HOME: join(sandbox, "home"),
-    SIDEKICK_ENGINE_COMMANDCODE_CMD: `${process.execPath} ${fake}`,
+    SIDEKICK_ENGINE_COMMANDCODE_CMD: nodeCommand(fake),
     SIDEKICK_TOOL_VERSION_COMMANDCODE: "commandcode 1.88.5",
   };
   await runCli(["spawn", "commandcode", "denied", "--dir", sandbox, "--", "hello"], { env });
@@ -144,7 +144,7 @@ process.exitCode = 8;
   );
   const env = {
     SIDEKICK_HOME: join(sandbox, "home"),
-    SIDEKICK_ENGINE_COMMANDCODE_CMD: `${process.execPath} ${fake}`,
+    SIDEKICK_ENGINE_COMMANDCODE_CMD: nodeCommand(fake),
     SIDEKICK_TOOL_VERSION_COMMANDCODE: "commandcode 1.88.5",
   };
   await runCli(["spawn", "commandcode", "cap", "--dir", sandbox, "--", "hello"], { env });
@@ -189,7 +189,7 @@ test("commandcode adoption validates the session transcript path", async () => {
   await writeFile(join(project, "adopted-session.jsonl"), "{}\n");
   const env = {
     SIDEKICK_HOME: home,
-    HOME: join(sandbox, "userhome"),
+    ...userHome(sandbox),
     SIDEKICK_TOOL_VERSION_COMMANDCODE: "commandcode 1.88.5",
   };
   const adopted = await runCli(

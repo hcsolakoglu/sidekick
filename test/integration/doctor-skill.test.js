@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
-import { runCli, temporary } from "../helpers.js";
+import { runCli, temporary, userHome } from "../helpers.js";
 
 test("doctor reports machine-readable engine support and resolution", async () => {
   const sandbox = await temporary();
@@ -52,7 +52,7 @@ test("skill install writes each harness format to its supported location", async
     await readFile(join(sandbox, "hermes", "skills", "sidekick", "SKILL.md"), "utf8"),
     /metadata:\n {2}hermes:/u,
   );
-  const commandcodeEnv = { ...env, HOME: join(sandbox, "userhome") };
+  const commandcodeEnv = { ...env, ...userHome(sandbox) };
   const commandcode = await runCli(["skill", "install", "commandcode", "--json"], {
     env: commandcodeEnv,
     cwd: sandbox,
